@@ -22,15 +22,22 @@ from PIL import Image, ImageDraw, ImageGrab
 from . import storage
 from .promptbuilder import PromptBuilder
 from . import llm
+from . import faces as facelib
+from .facesui import FacesPanel
 from .providers import (KEY_URLS, PROVIDER_LABELS, PROVIDERS, Cancelled,
                         ProviderError, test_key)
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
 VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv"}
 MODE_LABELS = {"t2i": "Text → Image", "edit": "Image Edit", "t2v": "Text → Video", "i2v": "Image → Video"}
 DEFAULT_CHOICE = "(default)"
 CUSTOM_LABEL = "➕ Custom model…"
+LLM_PRESETS = [
+    ("OpenRouter", "openrouter", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct"),
+    ("Venice", "venice", "https://api.venice.ai/api/v1", "venice-uncensored"),
+    ("PrivateLM", "", "http://192.168.1.74:8080/v1", ""),
+]
 
 
 # --------------------------------------------------------------------------- small helpers
@@ -102,7 +109,7 @@ def load_thumb(path: str, size: int) -> ctk.CTkImage | None:
 
 
 def model_label(m: dict) -> str:
-    return f"{m['name']}  ·  {PROVIDER_LABELS.get(m['provider'], m['provider'])}"
+    return f"{m['name']}  ·  {PROVIDER_LABELS.get(m['provider'], m['provider'])}" + ("  👤" if m.get("faces") else "")
 
 
 # --------------------------------------------------------------------------- job model
@@ -288,6 +295,13 @@ class GenPanel(ctk.CTkFrame):
         self.img_list = ctk.CTkFrame(self.img_section, fg_color="transparent")
         self.img_list.pack(fill="x")
 
+        self.people_section = ctk.CTkFrame(left, fg_color="transparent")
+        ctk.CTkLabel(self.people_section, text="People (keep the same face)", font=ctk.CTkFont(weight="bold"),
+                     anchor="w").pack(fill="x")
+        self.people_list = ctk.CTkFrame(self.people_section, fg_color="transparent")
+        self.people_list.pack(fill="x")
+        self.people_vars: dict[str, ctk.BooleanVar] = {}
+
         self.prompt_anchor = ctk.CTkLabel(left, text="Prompt", font=ctk.CTkFont(weight="bold"), anchor="w")
         self.prompt_anchor.pack(fill="x", pady=(10, 0))
         self.prompt = ctk.CTkTextbox(left, height=150, wrap="word")
@@ -348,8 +362,32 @@ class GenPanel(ctk.CTkFrame):
         needs_image = self.mode in ("edit", "i2v")
         if needs_image:
             self.img_section.pack(fill="x", pady=(10, 0), before=self.prompt_anchor)
+            self.people_section.pack(fill="x", pady=(10, 0), before=self.prompt_anchor)
         else:
             self.img_section.pack_forget()
+            self.people_section.pack_forget()
+        self.refresh_people()
+
+    def refresh_people(self):
+        keep = {n for n, v in self.people_vars.items() if v.get()}
+        for w in self.people_list.winfo_children():
+            w.destroy()
+        self.people_vars = {}
+        names = self.app.face_lib.names()
+        if not names:
+            ctk.CTkLabel(self.people_list, text="Save faces on the Faces tab first.", text_color="gray",
+                         anchor="w").pack(fill="x")
+            return
+        for n in names:
+            v = ctk.BooleanVar(value=n in keep)
+            self.people_vars[n] = v
+            ctk.CTkCheckBox(self.people_list, text=n, variable=v).pack(anchor="w", pady=1)
+        ctk.CTkLabel(self.people_list, text="Use models marked 👤. With faces attached the “safety checker off” "
+                     "switch is ignored.", text_color="gray", wraplength=360, justify="left",
+                     anchor="w").pack(fill="x", pady=(2, 0))
+
+    def selected_people(self) -> list[str]:
+        return [n for n, v in self.people_vars.items() if v.get()]
 
     def on_mode_switch(self, label):
         self.mode = next(m for m in self.modes if MODE_LABELS[m] == label)
@@ -495,7 +533,34 @@ class GenPanel(ctk.CTkFrame):
         if not prompt and self.mode in ("t2i", "t2v", "edit"):
             messagebox.showwarning("Prompt", "Enter a prompt.")
             return
-        if self.mode in ("edit", "i2v") and not self.images:
+        people = self.selected_people() if self.mode in ("edit", "i2v") else []
+        images = list(self.images)
+        if people:
+            if not m.get("faces"):
+                messagebox.showwarning("Faces", "This model can't take face references. Pick one marked 👤.")
+                return
+            if not self.app.cfg.get("faces_consent"):
+                messagebox.showwarning("Faces", "Tick the consent box on the Faces tab first.")
+                self.app.tabs.set("Faces")
+                return
+            max_total = 3 if m["provider"] == "venice" else 6
+            room = max_total - len(images)
+            if room < len(people):
+                messagebox.showwarning("Faces", f"This model takes at most {max_total} reference images in total. "
+                                       "Remove an input image or untick someone.")
+                return
+            per = max(1, min(facelib.MAX_REFS_PER_PERSON, room // len(people)))
+            mapping = []
+            for n in people:
+                files = self.app.face_lib.references(n, per)
+                if not files:
+                    continue
+                idxs = list(range(len(images) + 1, len(images) + len(files) + 1))
+                images.extend(files)
+                mapping.append((n, idxs))
+            if mapping:
+                prompt = (prompt + "\n\n" if prompt else "") + facelib.identity_line(mapping)
+        if self.mode in ("edit", "i2v") and not images:
             messagebox.showwarning("Image", "Add an input image first.")
             return
         extra = {}
@@ -512,7 +577,11 @@ class GenPanel(ctk.CTkFrame):
             opts = self.collect_options()
             if negs:
                 opts[neg_param] = ", ".join(negs)
-            self.app.start_job(Job(self, m, prompt, self.images, opts, extra))
+            if people and m.get("safety"):
+                # never disable a safety filter on generations that use real people's faces
+                opts.pop(m["safety"]["key"], None)
+                extra.pop(m["safety"]["key"], None)
+            self.app.start_job(Job(self, m, prompt, images, dict(opts), dict(extra)))
 
     def add_card(self, job: Job) -> JobCard:
         self.empty_lbl.pack_forget()
@@ -742,6 +811,12 @@ class SettingsPanel(ctk.CTkScrollableFrame):
                                 "“Enhance with LLM” in the Prompt Builder to rewrite your prompt for the selected model. "
                                 "Your computer must be able to reach the address (same Wi-Fi/LAN).",
                      text_color="gray", wraplength=800, justify="left").pack(anchor="w", pady=(0, 6))
+        pre = ctk.CTkFrame(self, fg_color="transparent")
+        pre.pack(fill="x")
+        ctk.CTkLabel(pre, text="Presets:", text_color="gray").pack(side="left", padx=(0, 6))
+        for label, prov, url, mdl in LLM_PRESETS:
+            ctk.CTkButton(pre, text=label, width=110, height=26, fg_color="gray30",
+                          command=lambda p=prov, u=url, m=mdl: self.llm_preset(p, u, m)).pack(side="left", padx=2)
         f = ctk.CTkFrame(self)
         f.pack(fill="x", pady=3)
         f.grid_columnconfigure(1, weight=1)
@@ -764,6 +839,20 @@ class SettingsPanel(ctk.CTkScrollableFrame):
         ctk.CTkButton(btns, text="Test / fetch model", width=130, fg_color="gray30",
                       command=self.test_llm).pack(side="left", padx=6)
         self.llm_status.pack(side="left", padx=6)
+
+    def llm_preset(self, provider: str, url: str, model: str):
+        """Fill the LLM fields for a hosted service, reusing that service's saved key if there is one."""
+        for key, val in (("llm_base_url", url), ("llm_model", model)):
+            e = self.llm_entries[key]
+            e.delete(0, "end")
+            e.insert(0, val)
+        k = self.app.cfg.get_key(provider) if provider in PROVIDERS else ""
+        if k:
+            e = self.llm_entries["llm_key"]
+            e.delete(0, "end")
+            e.insert(0, k)
+        self.llm_status.configure(text="Preset filled in. Paste your key if it's empty, then press Save.",
+                                  text_color="gray")
 
     def build_local_section(self):
         cfg = self.app.cfg
@@ -928,20 +1017,23 @@ class GenStudio(ctk.CTk):
             pass
 
         self.history = storage.History()
+        self.face_lib = facelib.FaceLibrary()
         self.models = storage.load_models()
         self.events: queue.Queue = queue.Queue()
         self.jobs: dict[str, Job] = {}
 
         self.tabs = ctk.CTkTabview(self)
         self.tabs.pack(fill="both", expand=True, padx=10, pady=(4, 10))
-        for name in ("Image", "Edit", "Video", "Gallery", "Settings"):
+        for name in ("Image", "Edit", "Video", "Faces", "Gallery", "Settings"):
             self.tabs.add(name)
         self.image_panel = GenPanel(self.tabs.tab("Image"), self, ["t2i"])
         self.edit_panel = GenPanel(self.tabs.tab("Edit"), self, ["edit"])
         self.video_panel = GenPanel(self.tabs.tab("Video"), self, ["t2v", "i2v"])
+        self.faces = FacesPanel(self.tabs.tab("Faces"), self)
+        self.faces.lib = self.face_lib
         self.gallery = GalleryPanel(self.tabs.tab("Gallery"), self)
         self.settings = SettingsPanel(self.tabs.tab("Settings"), self)
-        for p in (self.image_panel, self.edit_panel, self.video_panel, self.gallery, self.settings):
+        for p in (self.image_panel, self.edit_panel, self.video_panel, self.faces, self.gallery, self.settings):
             p.pack(fill="both", expand=True)
         self.tabs.configure(command=self.on_tab)
 
@@ -965,6 +1057,10 @@ class GenStudio(ctk.CTk):
             panel.on_mode_switch(MODE_LABELS["i2v"])
         panel.add_image_path(path)
         self.tabs.set(self.tab_for(mode))
+
+    def refresh_people(self):
+        for p in (self.edit_panel, self.video_panel, self.image_panel):
+            p.refresh_people()
 
     def on_tab(self):
         if self.tabs.get() == "Gallery":

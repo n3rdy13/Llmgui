@@ -453,22 +453,179 @@ def test_local(base_url: str, key: str, protocol: str) -> tuple[bool, str]:
         return False, f"Can't reach {base}: {e}"
 
 
+# --------------------------------------------------------------------------- Venice AI
+
+class VeniceProvider:
+    """Venice AI: synchronous images, binary edits, queued video."""
+    name = "venice"
+    base = "https://api.venice.ai/api/v1"
+
+    def __init__(self, key: str):
+        self.h = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+
+    @staticmethod
+    def _b64(path: str) -> str:
+        data, _ = prepare_image(path)
+        return base64.b64encode(data).decode()
+
+    def run(self, model, prompt, images, options, extra, progress: Progress, cancel):
+        mode = model.get("mode")
+        if mode in ("t2v", "i2v"):
+            return self._video(model, prompt, images, options, extra, progress, cancel)
+        if mode == "edit" or images:
+            return self._edit(model, prompt, images, options, extra, progress, cancel)
+        body = {"model": model["id"], "prompt": prompt, "return_binary": False, **options, **extra}
+        progress("Generating on Venice…")
+        r = requests.post(f"{self.base}/image/generate", headers=self.h, json=body, timeout=LONG_TIMEOUT)
+        if cancel.is_set():
+            raise Cancelled()
+        if r.status_code >= 400:
+            raise _err(r, "Venice")
+        fmt = str(body.get("format", "webp")).replace("jpeg", "jpg")
+        out = [{"data": base64.b64decode(b), "ext": fmt} for b in r.json().get("images", [])]
+        if not out:
+            raise ProviderError("Venice returned no images (the prompt may have been blocked).")
+        return out
+
+    def _edit(self, model, prompt, images, options, extra, progress, cancel):
+        if not images:
+            raise ProviderError("Add an input image first.")
+        progress("Editing on Venice…")
+        if len(images) == 1:
+            body = {"prompt": prompt, "image": self._b64(images[0]), **options, **extra}
+            if model.get("id"):
+                body["modelId"] = model["id"]
+                body["model"] = model["id"]
+            url = f"{self.base}/image/edit"
+        else:
+            body = {"modelId": model["id"], "prompt": prompt,
+                    "images": [self._b64(p) for p in images[:3]], **options, **extra}
+            url = f"{self.base}/image/multi-edit"
+        r = requests.post(url, headers=self.h, json=body, timeout=LONG_TIMEOUT)
+        if cancel.is_set():
+            raise Cancelled()
+        if r.status_code >= 400:
+            raise _err(r, "Venice edit")
+        ctype = r.headers.get("content-type", "")
+        if ctype.startswith("image/"):
+            return [{"data": r.content, "ext": ctype.split("/")[-1].replace("jpeg", "jpg")}]
+        j = r.json()
+        imgs = j.get("images") or ([j["image"]] if j.get("image") else [])
+        out = [{"data": base64.b64decode(str(b).split(",", 1)[-1]), "ext": "png"} for b in imgs]
+        if not out:
+            raise ProviderError("Venice returned no edited image.")
+        return out
+
+    def _video(self, model, prompt, images, options, extra, progress, cancel):
+        body = {"model": model["id"], "prompt": prompt, **options, **extra}
+        if images:
+            body["image_url"] = data_uri(images[0])
+        progress("Queued on Venice…")
+        r = requests.post(f"{self.base}/video/queue", headers=self.h, json=body, timeout=TIMEOUT)
+        if r.status_code >= 400:
+            raise _err(r, "Venice video")
+        qid = r.json().get("queue_id")
+        if not qid:
+            raise ProviderError(f"Venice gave no queue id: {r.text[:300]}")
+        start = time.time()
+        while time.time() - start < 1500:
+            _sleep(5, cancel)
+            p = requests.post(f"{self.base}/video/retrieve", headers=self.h,
+                              json={"model": model["id"], "queue_id": qid}, timeout=TIMEOUT)
+            if p.status_code >= 400:
+                raise _err(p, "Venice video")
+            if p.headers.get("content-type", "").startswith("video/"):
+                return [{"data": p.content, "ext": "mp4"}]
+            try:
+                st = p.json().get("status", "PROCESSING")
+            except Exception:
+                st = "PROCESSING"
+            progress(f"Venice video: {str(st).lower()} ({int(time.time() - start)}s)")
+        raise ProviderError("Venice video timed out after 25 minutes.")
+
+
+# --------------------------------------------------------------------------- OpenRouter
+
+class OpenRouterProvider:
+    """OpenRouter: unified /images endpoint, with a chat-completions fallback."""
+    name = "openrouter"
+    base = "https://openrouter.ai/api/v1"
+
+    def __init__(self, key: str):
+        self.h = {"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                  "X-Title": "GenStudio"}
+
+    def run(self, model, prompt, images, options, extra, progress: Progress, cancel):
+        if model.get("mode") in ("t2v", "i2v"):
+            raise ProviderError("OpenRouter video isn't supported here yet. Use fal, Replicate or Venice for video.")
+        progress("Generating on OpenRouter…")
+        body = {"model": model["id"], "prompt": prompt, **options, **extra}
+        if images:
+            body["input_references"] = [data_uri(p) for p in images]
+        r = requests.post(f"{self.base}/images", headers=self.h, json=body, timeout=LONG_TIMEOUT)
+        if cancel.is_set():
+            raise Cancelled()
+        if r.status_code in (404, 405):
+            return self._chat(model, prompt, images, options, extra, cancel)
+        if r.status_code >= 400:
+            raise _err(r, "OpenRouter")
+        out = []
+        for d in r.json().get("data", []):
+            if d.get("b64_json"):
+                out.append({"data": base64.b64decode(d["b64_json"]), "ext": "png"})
+            elif d.get("url"):
+                out.append({"url": d["url"]})
+        if not out:
+            raise ProviderError("OpenRouter returned no images.")
+        return out
+
+    def _chat(self, model, prompt, images, options, extra, cancel):
+        content = [{"type": "text", "text": prompt}]
+        for p in images:
+            content.append({"type": "image_url", "image_url": {"url": data_uri(p)}})
+        body = {"model": model["id"], "messages": [{"role": "user", "content": content}],
+                "modalities": ["image", "text"]}
+        if options.get("aspect_ratio"):
+            body["image_config"] = {"aspect_ratio": options["aspect_ratio"]}
+        body.update(extra)
+        r = requests.post(f"{self.base}/chat/completions", headers=self.h, json=body, timeout=LONG_TIMEOUT)
+        if cancel.is_set():
+            raise Cancelled()
+        if r.status_code >= 400:
+            raise _err(r, "OpenRouter")
+        out = []
+        for ch in r.json().get("choices", []):
+            for im in (ch.get("message") or {}).get("images", []) or []:
+                u = (im.get("image_url") or {}).get("url", "")
+                if u.startswith("data:"):
+                    out.append({"data": base64.b64decode(u.split(",", 1)[1]), "ext": "png"})
+                elif u.startswith("http"):
+                    out.append({"url": u})
+        if not out:
+            raise ProviderError("OpenRouter returned no image (this model may not generate images).")
+        return out
+
+
 PROVIDERS = {
     "fal": FalProvider,
     "replicate": ReplicateProvider,
     "openai": OpenAIProvider,
     "google": GoogleProvider,
+    "venice": VeniceProvider,
+    "openrouter": OpenRouterProvider,
     "local": LocalProvider,
 }
 
 PROVIDER_LABELS = {"fal": "fal.ai", "replicate": "Replicate", "openai": "OpenAI", "google": "Google",
-                   "local": "Local server"}
+                   "venice": "Venice AI", "openrouter": "OpenRouter", "local": "Local server"}
 
 KEY_URLS = {
     "fal": "https://fal.ai/dashboard/keys",
     "replicate": "https://replicate.com/account/api-tokens",
     "openai": "https://platform.openai.com/api-keys",
     "google": "https://aistudio.google.com/apikey",
+    "venice": "https://venice.ai/settings/api",
+    "openrouter": "https://openrouter.ai/settings/keys",
 }
 
 
@@ -486,6 +643,10 @@ def test_key(provider: str, key: str) -> tuple[bool, str]:
         elif provider == "google":
             r = requests.get("https://generativelanguage.googleapis.com/v1beta/models?pageSize=1",
                              headers={"x-goog-api-key": key}, timeout=20)
+        elif provider == "venice":
+            r = requests.get("https://api.venice.ai/api/v1/models?type=image", headers={"Authorization": f"Bearer {key}"}, timeout=20)
+        elif provider == "openrouter":
+            r = requests.get("https://openrouter.ai/api/v1/key", headers={"Authorization": f"Bearer {key}"}, timeout=20)
         else:
             return False, "Unknown provider"
         if r.status_code < 400:

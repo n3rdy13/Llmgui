@@ -1,5 +1,5 @@
 {
- "_help": "Model catalog. mode: t2i (text-to-image), edit (image editing), t2v (text-to-video), i2v (image-to-video). image_param = name of the image input field, image_list = true if it takes a list. Options always start with '(default)', which sends nothing so the model uses its own default. est_usd is a rough cost per run at default settings. Anything else goes in the Advanced JSON box. Find model IDs at fal.ai/models and replicate.com/explore. 'safety' marks models whose API exposes a safety-checker switch; the app's checkbox sends that value.",
+ "_help": "Model catalog. mode: t2i (text-to-image), edit (image editing), t2v (text-to-video), i2v (image-to-video). image_param = name of the image input field, image_list = true if it takes a list. Options always start with '(default)', which sends nothing so the model uses its own default. est_usd is a rough cost per run at default settings. Anything else goes in the Advanced JSON box. Find model IDs at fal.ai/models and replicate.com/explore. 'safety' marks models whose API exposes a safety-checker switch; the app's checkbox sends that value. 'faces': true marks models that accept several reference images, so saved Faces can be attached. Venice and OpenRouter IDs change often: if one fails, use the custom model ID box (Venice: GET /models?type=image, OpenRouter: openrouter.ai/models).",
  "models": [
   {
    "provider": "fal",
@@ -257,7 +257,8 @@
       4
      ]
     }
-   ]
+   ],
+   "faces": true
   },
   {
    "provider": "fal",
@@ -278,7 +279,8 @@
       4
      ]
     }
-   ]
+   ],
+   "faces": true
   },
   {
    "provider": "fal",
@@ -298,7 +300,8 @@
    "image_param": "image_urls",
    "image_list": true,
    "est_usd": 0.04,
-   "options": []
+   "options": [],
+   "faces": true
   },
   {
    "provider": "fal",
@@ -808,7 +811,8 @@
       "3:4"
      ]
     }
-   ]
+   ],
+   "faces": true
   },
   {
    "provider": "google",
@@ -816,7 +820,8 @@
    "id": "gemini-3-pro-image",
    "name": "Nano Banana Pro Edit",
    "est_usd": 0.14,
-   "options": []
+   "options": [],
+   "faces": true
   },
   {
    "provider": "google",
@@ -922,6 +927,338 @@
       1,
       2,
       4
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "venice",
+   "mode": "t2i",
+   "id": "venice-sd35",
+   "name": "Venice SD 3.5",
+   "est_usd": 0.01,
+   "safety": {
+    "key": "safe_mode",
+    "value": false
+   },
+   "negative_param": "negative_prompt",
+   "options": [
+    {
+     "key": "aspect_ratio",
+     "label": "Aspect",
+     "choices": [
+      "1:1",
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "3:2",
+      "2:3"
+     ]
+    },
+    {
+     "key": "format",
+     "label": "Format",
+     "choices": [
+      "png",
+      "webp",
+      "jpeg"
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "venice",
+   "mode": "t2i",
+   "id": "qwen-image-2",
+   "name": "Qwen Image 2",
+   "est_usd": 0.04,
+   "safety": {
+    "key": "safe_mode",
+    "value": false
+   },
+   "options": [
+    {
+     "key": "aspect_ratio",
+     "label": "Aspect",
+     "choices": [
+      "1:1",
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "3:2",
+      "2:3"
+     ]
+    },
+    {
+     "key": "format",
+     "label": "Format",
+     "choices": [
+      "png",
+      "webp",
+      "jpeg"
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "venice",
+   "mode": "t2i",
+   "id": "chroma",
+   "name": "Chroma (uncensored)",
+   "est_usd": 0.01,
+   "safety": {
+    "key": "safe_mode",
+    "value": false
+   },
+   "options": [
+    {
+     "key": "aspect_ratio",
+     "label": "Aspect",
+     "choices": [
+      "1:1",
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "3:2",
+      "2:3"
+     ]
+    },
+    {
+     "key": "format",
+     "label": "Format",
+     "choices": [
+      "png",
+      "webp",
+      "jpeg"
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "venice",
+   "mode": "t2i",
+   "id": "gpt-image-2",
+   "name": "GPT Image 2 (via Venice)",
+   "est_usd": 0.1,
+   "options": [
+    {
+     "key": "aspect_ratio",
+     "label": "Aspect",
+     "choices": [
+      "1:1",
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "3:2",
+      "2:3"
+     ]
+    },
+    {
+     "key": "format",
+     "label": "Format",
+     "choices": [
+      "png",
+      "webp",
+      "jpeg"
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "venice",
+   "mode": "t2i",
+   "id": "grok-imagine-image",
+   "name": "Grok Imagine (via Venice)",
+   "est_usd": 0.05,
+   "options": [
+    {
+     "key": "aspect_ratio",
+     "label": "Aspect",
+     "choices": [
+      "1:1",
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "3:2",
+      "2:3"
+     ]
+    },
+    {
+     "key": "format",
+     "label": "Format",
+     "choices": [
+      "png",
+      "webp",
+      "jpeg"
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "venice",
+   "mode": "edit",
+   "id": "qwen-edit",
+   "name": "Qwen Edit (Venice, up to 3 images)",
+   "est_usd": 0.04,
+   "image_param": "__venice__",
+   "image_list": true,
+   "faces": true,
+   "options": [
+    {
+     "key": "aspect_ratio",
+     "label": "Aspect",
+     "choices": [
+      "1:1",
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "3:2",
+      "2:3"
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "venice",
+   "mode": "t2v",
+   "id": "seedance-2-0-text-to-video-basic",
+   "name": "Seedance 2.0 (Venice)",
+   "options": [
+    {
+     "key": "duration",
+     "label": "Length",
+     "choices": [
+      "5s",
+      "10s"
+     ]
+    },
+    {
+     "key": "aspect_ratio",
+     "label": "Aspect",
+     "choices": [
+      "16:9",
+      "9:16",
+      "1:1"
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "openrouter",
+   "mode": "t2i",
+   "id": "black-forest-labs/flux.2-pro",
+   "name": "FLUX.2 Pro (OpenRouter)",
+   "est_usd": 0.05,
+   "options": []
+  },
+  {
+   "provider": "openrouter",
+   "mode": "t2i",
+   "id": "google/gemini-3-pro-image-preview",
+   "name": "Nano Banana Pro (OpenRouter)",
+   "est_usd": 0.14,
+   "options": [
+    {
+     "key": "aspect_ratio",
+     "label": "Aspect",
+     "choices": [
+      "1:1",
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "3:2",
+      "2:3"
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "openrouter",
+   "mode": "t2i",
+   "id": "openai/gpt-5-image",
+   "name": "GPT-5 Image (OpenRouter)",
+   "est_usd": 0.1,
+   "options": []
+  },
+  {
+   "provider": "openrouter",
+   "mode": "edit",
+   "id": "google/gemini-3-pro-image-preview",
+   "name": "Nano Banana Pro Edit (OpenRouter)",
+   "est_usd": 0.14,
+   "image_param": "__refs__",
+   "image_list": true,
+   "faces": true,
+   "options": [
+    {
+     "key": "aspect_ratio",
+     "label": "Aspect",
+     "choices": [
+      "1:1",
+      "16:9",
+      "9:16",
+      "4:3",
+      "3:4",
+      "3:2",
+      "2:3"
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "openrouter",
+   "mode": "edit",
+   "id": "openai/gpt-5-image",
+   "name": "GPT-5 Image Edit (OpenRouter)",
+   "est_usd": 0.1,
+   "image_param": "__refs__",
+   "image_list": true,
+   "faces": true,
+   "options": []
+  },
+  {
+   "provider": "fal",
+   "mode": "i2v",
+   "id": "fal-ai/veo3.1/reference-to-video",
+   "name": "Veo 3.1 Reference-to-video",
+   "image_param": "image_urls",
+   "image_list": true,
+   "faces": true,
+   "est_usd": 3.2,
+   "options": [
+    {
+     "key": "generate_audio",
+     "label": "Audio",
+     "choices": [
+      true,
+      false
+     ]
+    }
+   ]
+  },
+  {
+   "provider": "fal",
+   "mode": "i2v",
+   "id": "fal-ai/veo3.1/fast/reference-to-video",
+   "name": "Veo 3.1 Fast Reference-to-video",
+   "image_param": "image_urls",
+   "image_list": true,
+   "faces": true,
+   "est_usd": 1.2,
+   "options": [
+    {
+     "key": "generate_audio",
+     "label": "Audio",
+     "choices": [
+      true,
+      false
      ]
     }
    ]

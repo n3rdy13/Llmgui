@@ -83,3 +83,22 @@ A text LLM such as Gemma can't generate images, so local image generation needs 
 - **OpenAI Images API:** LocalAI, stable-diffusion.cpp servers and similar. Use the address ending in `/v1`.
 
 Notes for SD 1.5 models: the builder writes tag-style prompts, and "Avoid" items are sent as a real negative prompt instead of being added to the prompt text. Native size is 512×512 (the model page recommends 25–30 steps and CFG 7–8). Without a GPU expect several minutes per image. Video is not supported locally.
+
+## Venice AI and OpenRouter
+
+Both are in Settings with their own key rows (keys live in Windows Credential Manager).
+
+- **Venice AI**: text → image, image editing (one image uses `/image/edit`, 2–3 images use `/image/multi-edit`) and video (queued, polled until the MP4 is ready). Its `safe_mode` is wired to the safety-checker switch.
+- **OpenRouter**: text → image and editing through its `/images` endpoint (falls back to chat-completions image output for models that need it). No video.
+- Both also work as the **prompt writer**: Settings → Prompt LLM → press the *OpenRouter* or *Venice* preset (it reuses the key you saved above).
+- Model IDs on both services change often. If one fails, pick **Custom model…** and paste an ID from `GET /models?type=image` (Venice) or openrouter.ai/models.
+
+## Faces (keep the same person)
+
+1. **Faces tab** → *Add from photo or video…*. The app finds faces (OpenCV YuNet), samples about one frame per second of a video, and groups the faces by person (SFace). The two small models download once to `%APPDATA%/GenStudio/models`.
+2. Name the people you want and press Save. Crops are stored in `%APPDATA%/GenStudio/faces`.
+3. On the **Edit** tab (or **Image → Video** with a Veo reference model) tick the people under *People*, choose a model marked 👤 (Nano Banana, Seedream edit, Venice Qwen multi-edit, OpenRouter Nano Banana/GPT-5 Image, Veo 3.1 reference-to-video). Their saved photos are sent as reference images and the prompt gets a line telling the model which image is which person.
+
+Limits: consistency is close, not perfect, and it varies by model. The local Stable Diffusion 1.5 server can't do this without extra add-ons (IP-Adapter/ReActor).
+
+Safety: you must tick a one-time consent box (the faces are you, or people who agreed), and the "safety checker off" switch is **ignored** whenever saved faces are attached.
