@@ -1,4 +1,3 @@
-`python
 """Faces tab: pull people out of photos/videos, name them, and keep them in a library."""
 from __future__ import annotations
 
@@ -165,4 +164,3 @@ class FacesPanel(ctk.CTkFrame):
             self.lib.remove(name)
             self.render_library()
             self.app.refresh_people()
-```[cite: 6]
