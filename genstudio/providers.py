@@ -664,4 +664,3 @@ def test_key(provider: str, key: str) -> tuple[bool, str]:
         return False, str(_err(r, ""))
     except Exception as e:
         return False, f"Connection error: {e}"
-```[cite: 2]

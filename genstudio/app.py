@@ -1,4 +1,3 @@
-```python
 """GenStudio: desktop GUI for image and video generation APIs."""
 from __future__ import annotations
 
@@ -1187,4 +1186,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-```[cite: 4]
